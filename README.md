@@ -55,14 +55,14 @@ cd test-platform
 ./start.sh          # 默认端口 8765，浏览器打开 http://127.0.0.1:8765
 ```
 
-控制台零第三方依赖（Python 标准库 + 原生前端），普通用户即可运行；实体未运行时控制台如实显示离线，绝不为演示伪造在线。
+控制台零外部网络依赖（Python 标准库；前端图表组件 ECharts 本地内联），普通用户即可运行；实体未运行时控制台如实显示离线，绝不为演示伪造在线。
 
 ## 目录导览
 
 ```
 test-platform/     自研网管控制台（后端 backend/ · 前端 frontend/ · 特权代理 collector/）
 ethernet2/        平台拓扑与业务配置（SAT/GW/ST 实体目录 + 载波 / 雨衰 XML）
-docs/             平台设计文档（参数审计、终端生命周期、DAMA 监控口径等）
+docs/             平台设计文档（终端生命周期、DAMA UI、载波策略、标准化交付方案等）
 opensand-core/    上游仿真器核心（GPLv3，含编译说明）
 opensand-conf/    上游配置工具
 opensand-network/ 上游网络管理 CLI
