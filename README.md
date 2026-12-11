@@ -1,174 +1,81 @@
-OpenSAND is an user-friendly and efficient tool to emulate satellite
-communication systems, mainly DVB-RCS - DVB-S2.
+# satellite-sim-platform
 
-It provides a suitable and simple means for performance evaluation and
-innovative access and network techniques validation. Its ability to interconnect
-real equipments with real applications provides excellent demonstration means.
+基于 [OpenSAND](https://www.opensand.org/) 的 **DVB-RCS2 卫星通信仿真与网管平台**。在上游仿真器（卫星 / 网关 / 终端三实体协议栈仿真）之上，自研了一套 Web 网管控制台，实现全网运行态势监控、DAMA 多载波资源调度观测、载波参数配置、终端生命周期管理与视频链路传输对比。
 
-The source codes of OpenSAND components is distributed "as is" under the terms
-and conditions of the GNU GPLv3 license or the GNU LGPLv3 license.
+上游 OpenSAND 组件遵循 GNU GPLv3 / LGPLv3 许可证；本仓库中的自研部分（`test-platform/`、`ethernet2/`）可按需选择许可。
 
-Visit us at [opensand.org](https://www.opensand.org/).
+## 平台功能
 
-# OpenSAND v8.2.0
+| 模块 | 说明 |
+|---|---|
+| 运行总览 | 全网 KPI、卫星链路拓扑（实时代码判据）、实时事件流 |
+| DAMA 资源调度 | 前向 / 返向载波容量、时隙分配、MODCOD（ACM）闭环、终端分配与迁移观测 |
+| 参数配置 | 前向 / 返向载波带宽、滚降、波形组、分组、终端分组绑定（validate → 自动备份 → 原子写） |
+| 终端生命周期 | 终端注册表、创建 / 删除、netns 补建、重启恢复计划、操作审计 |
+| 测试 | netns 内 ICMP ping / UDP 打流任务（按 PID 精确回收，零残留） |
+| 视频链路传输对比 | 任意终端间视频流（ST↔ST / ST↔GW），多档压缩策略，实测帧率 / 码率 / 帧龄 / 卫星时延，拥塞时发射端本地预览不受牵连 |
 
-## Manuals
+## 安装流程
 
- * [Installation Manual](README.md#installation-manual)
- * [Compilation Manual](opensand-packaging/README.md)
- * [Command-line User Manual](opensand-network/README.md)
- * [Web-interface User Manual](opensand-deploy/README.md)
+### 1. 编译安装上游仿真器
 
-# Installation Manual
+需要 Linux + autotools 构建链（gcc / make / autoconf / automake / libtool）：
 
-This page describes how to install a simple OpenSAND platform, containing one satellite,
-one gateway (GW), and one Satellite terminal (ST).
-
-## Requirements
-
-### Architecture
-
-In order to deploy a platform, a minimum of three machines must be available:
-
-- one for the satellite,
-- one for the gateway,
-- and one for the satellite terminal.
-
-They must be connected as shown in the image below, with the following networks:
-
-- one network for the emulated satellite link (`EMU`)
-- one network for the workstations connected to the GW (`LAN-GW0`)
-- one network for the workstations connected to the ST (`LAN-ST1`)
-
-![Installation schema](/schema_install.png)
-
-In the image, two additional machines (`WS-ST1` and `WS-GW0`) are shown but are actually not
-necessary; traffic can be exchanged between the ST1 and GW0 without the need of workstations.
-However, the interfaces for the networks `LAN-ST1` and `LAN-GW0` must exist, even if no other
-computers are connected to it.
-
-### Operating System
-
-The testbed was tested using Ubuntu 22.04 LTS, but it should work on every Linux distribution
-or Unix-like system provided that the required dependencies are installed. However, if you
-are not on a Debian-based system, you may need to [compile OpenSAND](opensand-packaging/README.md)
-yourself.
-
-## Install
-
-This manual describes how to obtain and install OpenSAND using the distributed debian
-packages. For more information about how to obtain OpenSAND sources, compile it, and
-install it, please refer to the [compilation manual](opensand-packaging/README.md).
-
-The debian packages can be installed using `apt` commands.
-
-Unless otherwise specified, all the commands here must be executed on all machines.
-
-In order to install the packages using `apt`, the repository must be added to its sources. One way of doing it is by creating the file `/etc/apt/sources.list.d/net4sat.list`.
-
-Start by adding the GPG key for the Net4Sat repository:
-
-```
-sudo mkdir /etc/apt/keyrings
-curl -sS https://raw.githubusercontent.com/CNES/net4sat-packages/master/gpg/net4sat.gpg.key | gpg --dearmor | sudo dd of=/etc/apt/keyrings/net4sat.gpg
+```bash
+# 构建（详见 opensand-packaging/README.md，Compilation Manual）
+cd opensand-core && ./autogen.sh && ./configure && make && sudo make install
+# 其余组件（opensand-conf / opensand-network / opensand-rt 等）同理
 ```
 
-Then add the repository and link it to the aforementionned GPG key:
+### 2. 安装特权代理（root）
 
-```
-cat << EOF | sudo tee /etc/apt/sources.list.d/github.net4sat.sources
-Types: deb
-URIs: https://raw.githubusercontent.com/CNES/net4sat-packages/master/jammy/
-Suites: jammy
-Components: stable
-Signed-By: /etc/apt/keyrings/net4sat.gpg
-EOF
+控制台经此受限代理执行实体启停、netns 建删等特权操作（动作白名单、无 eval、只按 PID 回收）：
+
+```bash
+sudo install -o root -g root -m 0755 test-platform/collector/agent.sh /usr/local/sbin/opensand-platform-agent
 ```
 
-An apt sources update is necessary after adding the repository:
+管理员需在 sudoers 为当前用户添加**单条精确授权**（安全设计，脚本不自助提权）：
 
 ```
-sudo apt update
+<user> ALL=(root) NOPASSWD: /usr/local/sbin/opensand-platform-agent
 ```
 
-Next, the packages must be installed. In this manual, the OpenSAND collector are installed on
-the machine with the satellite component, but they can be installed anywhere, even on a machine
-without opensand. The only constraint is that all the machines must be connected to a same network.
+### 3. 配置并启动实体
 
-The OpenSAND core, with all its dependencies, is distributed with the meta-package `opensand`; the
-OpenSAND collector with `opensand-collector`; and the OpenSAND configuration tool with `opensand-deploy`.
+`ethernet2/` 是平台拓扑配置（SAT / GW / ST 的 XML 拓扑、载波参数、雨衰剖面），按本机网络修改后：
 
-To install the OpenSAND core on the ST, GW and SAT, execute:
+- 控制台「一键预热」：自动建 netns → 按 SAT→GW→ST 顺序启动 → 登录校验 → ping 冒烟
+- 或手动按 `ethernet2/` 配置启动（需要 root）
 
-```
-sudo apt install opensand
-```
+### 4. 启动网管控制台
 
-### Optional configuration
-
-To install the OpenSAND configuration tool, execute:
-
-```
-sudo apt install opensand-deploy
+```bash
+cd test-platform
+./start.sh          # 默认端口 8765，浏览器打开 http://127.0.0.1:8765
 ```
 
-The configuration tool is a web server and frontend allowing you to create configuration files
-for your OpenSAND entities and remotely deploy them to launch OpenSAND binaries. More information
-is available in the [dedicated documentation](opensand-deploy/README.md).
+控制台零第三方依赖（Python 标准库 + 原生前端），普通用户即可运行；实体未运行时控制台如实显示离线，绝不为演示伪造在线。
 
-### Optional collector
-
-Before installing the collector, some packages need to be installed first:
-
-- Kibana v6.2.4
-- Chronograf v1.7.3
-- Logstash v6.2.4
-- ElacticSearch v6.2.4
-- InfluxDB v1.7.1
-
-Logstash needs to have Java installed. JDK version 8 is recommended for this version of logstash, and can be installed via:
+## 目录导览
 
 ```
-sudo apt install openjdk-8-jdk
+test-platform/     自研网管控制台（后端 backend/ · 前端 frontend/ · 特权代理 collector/）
+ethernet2/        平台拓扑与业务配置（SAT/GW/ST 实体目录 + 载波 / 雨衰 XML）
+docs/             平台设计文档（参数审计、终端生命周期、DAMA 监控口径等）
+opensand-core/    上游仿真器核心（GPLv3，含编译说明）
+opensand-conf/    上游配置工具
+opensand-network/ 上游网络管理 CLI
+opensand-rt/      上游实时内核模块源码
+opensand-deploy/  上游 Web 部署
+opensand-plugins/ 上游插件（物理层信道模型等）
+librle/           上游 RLE 低速率封装
 ```
 
-To do so, execute the following commands to download the packages:
+## 环境要求
 
-```
-wget https://artifacts.elastic.co/downloads/kibana/kibana-6.2.4-amd64.deb
-wget https://dl.influxdata.com/chronograf/releases/chronograf_1.7.3_amd64.deb
-wget https://artifacts.elastic.co/downloads/logstash/logstash-6.2.4.deb
-wget https://artifacts.elastic.co/downloads/elasticsearch/elasticsearch-6.2.4.deb
-wget https://dl.influxdata.com/influxdb/releases/influxdb_1.7.1_amd64.deb
-```
+- Linux（netns / veth / tap 命名空间特性），实体启停需 root（经代理）
+- Python 3.10+（控制台，仅标准库）
+- 实体进程按真实时间运行，监控数据为实测值（探针 CSV），缺失如实标注
 
-Then install the downloaded packages:
-
-```
-sudo dpkg -i kibana-6.2.4-amd64.deb
-sudo dpkg -i chronograf_1.7.3_amd64.deb
-sudo dpkg -i logstash-6.2.4.deb
-sudo dpkg -i elasticsearch-6.2.4.deb
-sudo dpkg -i influxdb_1.7.1_amd64.deb
-```
-
-To install the OpenSAND collector, execute:
-
-```
-sudo apt install opensand-collector
-```
-
-> :warning: **If you are using OpenSAND through the OpenBach orchestrator, do **not** install this
-collector on the same machine than the OpenBach collector. Even though the tools installed are the
-same and used similarly, they have a mutually exclusive configuration. Installing one will break
-the other.**
-
-## Uninstall
-
-In order to uninstall OpenSAND, you can remove every OpenSAND package easily by executing:
-
-```
-sudo apt remove --purge opensand* libopensand* librle libgse
-```
-
-Be careful not to execute the command while on an OpenSAND folder (uninstall may try to remove said folder).
+> AI生成
