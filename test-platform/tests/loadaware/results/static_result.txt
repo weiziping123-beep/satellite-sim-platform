@@ -1,0 +1,21 @@
+test_backup_integrity (__main__.LoadAwareStaticTest.test_backup_integrity) ... ok
+test_create_terminal_joint_branch (__main__.LoadAwareStaticTest.test_create_terminal_joint_branch) ... ok
+test_dama_ctrl_params (__main__.LoadAwareStaticTest.test_dama_ctrl_params) ... ok
+test_downgrade_fallback_intact (__main__.LoadAwareStaticTest.test_downgrade_fallback_intact) ... ok
+test_hot_path_no_per_sf_log (__main__.LoadAwareStaticTest.test_hot_path_no_per_sf_log) ... ok
+test_joint_mapping_gates_and_bijection (__main__.LoadAwareStaticTest.test_joint_mapping_gates_and_bijection) ... ok
+test_ldconfig_scan_dir_no_backup_elf (__main__.LoadAwareStaticTest.test_ldconfig_scan_dir_no_backup_elf) ... ok
+test_makefile_unchanged (__main__.LoadAwareStaticTest.test_makefile_unchanged) ... ok
+test_old_greedy_builder_suppressed_only_in_joint (__main__.LoadAwareStaticTest.test_old_greedy_builder_suppressed_only_in_joint) ... ok
+test_probes_registered (__main__.LoadAwareStaticTest.test_probes_registered) ... ok
+test_production_lib_installed_baseline (__main__.LoadAwareStaticTest.test_production_lib_installed_baseline) ... ok
+test_spot_downward_chain (__main__.LoadAwareStaticTest.test_spot_downward_chain) ... ok
+test_status_code_table_documented_in_header (__main__.LoadAwareStaticTest.test_status_code_table_documented_in_header) ... ok
+test_strategy_files_and_includes (__main__.LoadAwareStaticTest.test_strategy_files_and_includes) ... ok
+test_ttp_protocol_untouched (__main__.LoadAwareStaticTest.test_ttp_protocol_untouched) ... ok
+test_update_wave_forms_hook_and_strategy_call (__main__.LoadAwareStaticTest.test_update_wave_forms_hook_and_strategy_call) ... ok
+
+----------------------------------------------------------------------
+Ran 16 tests in 1.919s
+
+OK

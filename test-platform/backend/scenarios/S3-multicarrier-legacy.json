@@ -1,0 +1,13 @@
+{
+  "id": "S3",
+  "name": "多载波 + Legacy（受限）",
+  "status": "restricted",
+  "verified_ref": "未全链路实机验证——受限提供：仅当 group_id 与 phy_id 位序双射校验通过时允许 apply；校验失败必须拒绝并列明原因。未经实机验证不得升级为 verified。",
+  "summary": "多载波会话 + 网关传统链路质量自适应策略（不启用联合感知）。",
+  "carrier_baseline": "ret.0 与 ret.1 wave_form 均配 3-12（同 N1 规避口径，禁 5-12）",
+  "topology": { "return_multicarrier_mode": true, "dynamic_carrier_selection": true },
+  "gw_strategy": "legacy",
+  "probe_criteria": "session_mode=multicarrier(fresh) · engine.strategy=0",
+  "constraints": ["group_id↔phy_id 位序双射校验（配置级 + 运行态逐终端核对；缺数据如实拒绝，不虚构通过）"],
+  "forbidden": ["5-12"]
+}

@@ -1,0 +1,10 @@
+per-evaluate/per-observe cost (us, avg over 1000000 iters):
+  v5 inline reference      : 0.0037 us
+  Legacy strategy evaluate : 0.0033 us
+  Joint  strategy evaluate : 0.0077 us
+  observeSuperframe (2 grp): 0.0106 us
+
+production per-superframe total (GW, 2 terminals, 2 groups):
+  joint path ≈ 0.03 us/SF  (SF budget = 26316 us at 38 SF/s)
+  budget share ≈ 0.00010%
+sink=2185551

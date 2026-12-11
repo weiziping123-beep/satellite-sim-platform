@@ -1,0 +1,38 @@
+# opensand-platform.service — OpenSAND 网管平台 Web 后端 systemd 单元（P2.6 交付物）
+# ============================================================
+# 职责边界（任务书 §八）：systemd 只管理【后台 Web 服务】；
+# 仿真实体（SAT/GW/ST）由用户经界面/sim-manager 主动发起——本服务绝不自动启动任何场景。
+#
+# 安装（维护窗口执行，见 install.sh）:
+#   sudo install -o root -g root -m 0644 deploy/opensand-platform.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now opensand-platform
+#
+# 说明：
+#  - Environment=OPENSAND_ROOT 按 P1 方案标准镜像为 /opt/opensand；迁移到其他根时改此行。
+#  - ExecStart 显式 /usr/bin/python3（P2.2：不依赖 PATH，纯净 3.10 基准）。
+#  - 幂等：start.sh 内已有"已在运行直接退出"保护；systemd 单实例本身防重复拉起多后端。
+#  - 异常退出自动恢复：Restart=on-failure（5s 退避，最多 5 次/分钟），日志进 journald。
+#  - User=opensand：标准镜像用户；代理调用经 sudoers 单条 NOPASSWD（见 install.sh）。
+#    当前环境保持现用户运行时，把 User/Group 改为现状用户即可（install.sh 可参数化）。
+[Unit]
+Description=OpenSAND satellite emulator platform web console (port 8765)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=opensand
+Group=opensand
+WorkingDirectory=/opt/opensand/test-platform
+Environment=OPENSAND_ROOT=/opt/opensand
+Environment=OPENSAND_PLATFORM_PORT=8765
+ExecStart=/usr/bin/python3 backend/server.py 8765
+Restart=on-failure
+RestartSec=5
+StartLimitBurst=5
+StartLimitIntervalSec=60
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

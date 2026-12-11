@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DVB-RCS2 卫星通信业务测试与性能分析平台</title>
+<link rel="stylesheet" href="/style.css">
+<script src="/echarts.min.js"></script>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <div class="logo">S</div>
+    <div>
+      <h1>OpenSAND 卫星通信仿真控制台</h1>
+      <div class="sub">DVB-RCS2 业务测试与性能分析 · OpenSAND 8.2.0 · 数据 100% 来自实测</div>
+    </div>
+  </div>
+  <nav id="nav">
+    <a href="#/console">控制台</a>
+    <a href="#/monitor">运行监控</a>
+    <a href="#/params">参数配置</a>
+    <a href="#/testing">业务测试</a>
+    <a href="#/records">测试记录</a>
+    <a href="#/diagnostics">运行诊断</a>
+  </nav>
+  <div id="entity-lights" class="lights" title="实体健康状态（进程/命名空间/探针CSV）"></div>
+  <div id="sys-ready" class="light sys-ready-light" onclick="location.hash='#/console'" title="系统就绪状态（点击进入控制台一键预热）"></div>
+</header>
+<main id="main"><div class="loading">加载中…</div></main>
+<footer>
+  原始数据只读归档（archive/tasks）· 展示值可由原始文件按解析规则 v1.0.0 复算 · 时间均为本地时区 CST ·
+  平台后端非 root 运行 · 特权操作仅经固定路径白名单代理 · 单位口径见各卡片 ⓘ ·
+  前端版本 <b>20261019-r3</b>（随机接入卡补「容量预算丢弃」探针 · ALOHA 容量口径更新；若页脚不是 r3 说明浏览器仍在跑旧脚本，请硬刷新 Ctrl+F5）
+</footer>
+<div id="modal-mask" class="hidden"><div id="modal"><div class="modal-head"><span id="modal-title"></span><button id="modal-close">✕</button></div><pre id="modal-body"></pre></div></div>
+<script src="/app.js"></script>
+</body>
+</html>

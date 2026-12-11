@@ -1,0 +1,13 @@
+{
+  "id": "S2",
+  "name": "多载波 + Joint（联合感知）",
+  "status": "verified",
+  "verified_ref": "docs/V2.2.9_阶段4实机部署执行方案.md（11-16 成功口径）+ V2.2.9_阶段4实机验证交付报告.md（部署/还原双链实机通过）",
+  "summary": "多载波会话 + 网关链路质量与载波负载联合感知策略。两条返向载波同 MODCOD 集合。",
+  "carrier_baseline": "ret.0 与 ret.1 wave_form 均配 3-12（同集合，含 fmt 3/4 深谷低 FMT 兜底——N1 规避口径）",
+  "topology": { "return_multicarrier_mode": true, "dynamic_carrier_selection": true },
+  "gw_strategy": "joint_link_load",
+  "probe_criteria": "session_mode=multicarrier(fresh) · engine.strategy=1 · joint_mode_status=0（位序双射校验通过）",
+  "constraints": [],
+  "forbidden": ["5-12"]
+}

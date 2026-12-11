@@ -1,0 +1,18 @@
+[Desktop Entry]
+# OpenSAND 仿真平台控制台入口（P2.6 交付物； GNOME/Ubuntu 22.04 双击启动）
+# 安装（维护窗口执行，见 install.sh）:
+#   install -d ~/.local/share/applications
+#   install -m 0644 deploy/opensand-console.desktop ~/.local/share/applications/
+# 行为：双击 = warmup.sh（幂等：server 在跑不重复拉起；预热由后端编排，
+#       已运行实体自动跳过；完成后自动打开网管 V2）。不自动启动未经用户选择的场景。
+Type=Application
+Name=OpenSAND 控制台
+Name[en]=OpenSAND Console
+GenericName=卫星通信仿真平台
+Comment=启动 OpenSAND 网管平台并打开 V2 控制台
+Exec=/opt/opensand/test-platform/warmup.sh
+Icon=utilities-terminal
+Terminal=true
+Categories=Science;Network;
+Keywords=opensand;satellite;dama;mf-tdma;simulation;
+StartupNotify=true

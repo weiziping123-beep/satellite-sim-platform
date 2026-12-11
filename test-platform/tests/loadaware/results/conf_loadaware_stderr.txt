@@ -1,0 +1,2 @@
+/home/zpwei/opensand/.temp/loadaware/tests/gw/infrastructure.xml:40: element entity_st: Schemas validity error : Element 'entity_st': This element is not expected.
+/home/zpwei/opensand/.temp/loadaware/tests/gw/topology_mc_dyn.xml:432: element static_carrier_binding: Schemas validity error : Element 'static_carrier_binding': This element is not expected. Expected is ( links ).

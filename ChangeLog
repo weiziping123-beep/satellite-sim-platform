@@ -1,0 +1,251 @@
+2025-09-25 opensand-8.2.0
+
+   * Simplify plugins architecture
+
+2025-09-11 opensand-8.1.1
+
+   * Added trixie build
+
+2025-05-26 opensand-8.1.0
+
+   * Added bookworm build
+
+2025-05-21 opensand-8.0.0
+
+   * Reworked opensand-deploy frontend to try and make it more intuitive
+   * Added GSE plugin in Rust (wrapping https://github.com/viveris/dvb_gse_rust)
+   * Fixed packets routing in regenerative satellite
+   * Fixed ISLs
+   * Fixed SCPC
+   * Fixed memory leaks due to plugins management
+   * Use better default values for configuration
+   * Simplified build process
+
+2023-09-11 opensand-7.0.1
+
+   * Added liboutput dump in a new 'check' mode
+   * Fix carrier capacity computation when determining the amount of carriers for each category.
+
+2023-07-25 opensand-7.0.0
+
+   * Rework memory model in the opensand-rt library
+       * No more bare pointers + length: using unique_ptr with custom deleter instead (a.k.a. Rt::Ptr)
+       * No more explicit types on Rt::Event: using virtual dispatch instead to select the appropriate onEvent in each channel
+       * Better handling of the stop signals leading to proper destruction and resources collection on channels and blocks
+   * Fix asymetric messages not going down properly through encap and dvb blocks
+   * Get SCPC encap stack on par with forward and return link encap stack
+   * Merge Encap and DVB blocks
+   * Add new base types in libconf
+   * Update XML files to new conf format in opensand_cli
+
+2023-06-05 opensand-6.1.2
+
+   * Fix lan_adaptation initialization
+   * Fix compilation issues with G++ 13
+
+2022-03-13 opensand-6.1.1
+
+   * Fix SCPC (again)
+
+2022-12-12 opensand-6.1.0
+
+   * Added support for ubuntu 22.04 (jammy)
+   * The satellite can work again on regenerative mode. We have recovered the
+     regenerative satellite (at different levels) with a new design and a
+     modular approach. The satellite can now work on transparent mode, on
+     IP-regenerative mode and on BBFRAME-regenerative mode.
+   * OpenSAND has evolved to allow for a satellite constellation (up to two
+     satellites, as of now) and an emulated Inter-satellite Link (ISL) with a
+     variable delay between the satellites.
+
+2022-05-18 opensand-6.0.1
+
+   * Fix SCPC
+   * Fix QoS with strict priority
+
+2022-04-12 opensand-6.0.0
+
+   * A new web interface that replaces the manager and that allows to:
+       * Create the OpenSAND configuration.
+       * Deploy the configuration and start/stop the OpenSAND binaries (STs, GWs et SAT).
+       * Monitor the status of the binaries.
+   * The daemons are not anymore available and the network configuration is now external to OpenSAND, but we provide several solutions:
+       * A manual showing a simple setup from CLI is available
+       * Easy-to-use makefiles are available in order to configure/clean your network topology for different use-cases (IP/Ethernet with/without VLAN and with QoS mapping)
+   * Implementation of a SARP learning mechanism given that for full-Ethernet use-cases, work-stations MAC addresses are needed in the SARP table.
+   * Bug correction on the ACM loop (concerning the MODCOD selection).
+   * Minor bug correction on the VBDC algorithm.
+
+2020-04-24 opensand-5.2.0
+
+   * Improved network integration (new interfaces bridge/tap)
+   * New logs/stats collection system with improved design and performances.
+   * New OpenSAND collector based on open-source databases (InfluxDB/ElasticSearch) and dashboards (Chronograf and Kibana).
+
+2019-04-04 opensand-5.1.2
+
+   * Release 5.1.2
+   * Update OpenBACH output to new collect agent
+
+2019-01-28 opensand-5.1.1
+
+   * Release 5.1.1
+   * Fix float probe sending
+   * Fix deletion of the PID file of the daemon
+
+2018-12-05 opensand-5.1.0
+
+   * Release 5.1.0
+   * Improve interconnection between access GW and Physical GW
+   * Refactor the Physical layer block
+   * Replace service id by platform name
+   * Various other bugfixes and improvements
+
+2018-02-12 opensand-5.0.0
+
+   * Release 5.0.0
+   * Add DVB-RCS2 support
+   * Add RLE encapsulation support
+   * Add external output collector support
+   * Fix Rohc v2.1 compatibility
+   * Fix minor bugs
+
+2017-07-19 opensand-4.2.0
+
+   * Release 4.2.0
+   * Add variable delay for each terminal and gateway
+   * Fix RTT bug
+   * Fix multi-carrier in regenerative mode
+   * Fix routes management
+   * Fix probes bugs
+
+2016-12-22 opensand-4.1.0
+
+   * Release 4.1.0
+   * Split the encapsulation block
+   * Add Ubuntu 16.04 LTS support
+   * Improve packaging to support multiple distributions
+   * Fix C++ 11 incompatibilies
+   * Improve GSE plugin performance
+   * Add the capability to split gateway into physical and access gateways
+   * Review debian packages dependencies
+   * Fix issue #5
+   * Fix issue #6
+   * Fix issue #7
+   * Fix issue #8
+   * Fix issue #10
+   * Fix issue #11
+   * Fix issue #14
+   * Various other bugfixes and improvements
+
+ 2015-12-08 opensand-4.0.0
+
+   * Release 4.0.0
+   * Add SCPC access on return link
+   * Add multi-spot support
+   * Add multi-GW support
+   * Add Ubuntu 14.04 LTS support
+   * Add a new resources management interface
+   * Add multi-category support on forward link
+   * Rework MODCOD handling
+   * Move project on git and host it on net4sat.org
+   * Fix issue #2
+   * Fix issue #3
+   * Fix issue #4
+   * Various other bugfixes and improvements
+
+2014-12-24 opensand-3.1.0
+
+   * Release 3.1.0
+   * Add Slotted Aloha support
+   * Improve forward scheduling (multi-QoS and VCM support)
+   * Add a server that allows controlling OpenSAND through a simple interface
+   * Many interface and configuration improvements
+   * Fix bug #1328484
+   * Fix bug #1324153
+   * Fix bug #1276670
+   * Fix bug #1399122
+   * Fix bug #1300143
+   * Fix bug #1319800
+   * Fix bug #1326887
+   * Fix bug #1326896
+   * Fix bug #1326898
+   * Fix bug #1382090
+   * Various other bugfixes and improvements
+
+2014-04-24 opensand-3.0.0
+
+   * Release 3.0.0
+   * Simplify QoS configuration
+   * Completely rewrite DAMA and band configuration
+   * Correct MODCOD support on forward and return link
+   * Improve frames handling and support endianess
+   * Enable probe registration after initialisation
+   * Improve probes
+   * Improve communication speed between manager and daemon
+   * Enable generic fields in MAC address for Ethernet SARP tables
+   * Add another DAMA agent (RRM-QoS)
+   * Add main physical layer plugins in core
+   * Rewrite and improve some parts of physical layer
+   * Adapat MODCOD depending on C/N0 when physical layer is enabled
+   * Move plugin configuration from tools tab to advanced window
+   * Split channels in some blocks to avoid mutex between upward and downward
+   * Set independant frame duration between forward and return link
+   * Set default frame duration to 26.5 ms and frames per superframe to 1
+   * Add some parameters for UDP and performance improvements
+   * Rewrite logging part, use output library in order to collect logs on manager
+   * Add statistics for simulated requests
+   * Fix bug #1204028
+   * Fix bug #1279872
+   * Fix bug #1029023 
+   * Fix bug #1283996 
+   * Fix bug #1282635 
+   * Various other bugfixes and improvements
+
+2013-06-13 opensand-2.0.0
+
+   * Release 2.0.0
+   * Add meta package
+   * Add Ethernet support
+   * Replace margouilla with a new rt library
+   * Fix bug #1015153
+   * Fix bug #1040632
+   * Fix bug #1040647
+   * Fix bug #1042641
+   * Fix bug #1042661
+   * Fix bug #1051711
+   * Fix bug #1098193
+   * Fix bug #1098194
+   * Fix bug #1098590
+   * Fix bug #1102064
+
+
+2012-12-12 opensand-1.0.0
+
+   * Release 1.0.0
+   * Replace the environment plane with a more efficient version
+   * Add physical layer support
+   * Fix bug #1043813
+   * Fix bug #1076061
+   * Fix bug #1042681
+   * Fix bug #1040664
+   * Fix bug #1044070
+   * Fix bug #1042273
+   * Fix bug #1040625
+   * Fix bug #1045240
+   * Fix bug #1044079
+   * Fix bug #1043832
+   * Fix bug #1042253
+   * Fix bug #1040604
+   * Fix bug #1042724
+   * Fix bug #1042719
+   * Fix bug #1049975
+   * Fix bug #1040610
+   * Fix bug #1040642
+   * Fix bug #1042787
+   * Fix bug #1042655
+   * Add opensand-live
+
+2012-05-22 opensand-0.9.0
+
+   * Initial public release

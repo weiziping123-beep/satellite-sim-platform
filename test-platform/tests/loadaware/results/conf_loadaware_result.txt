@@ -1,0 +1,30 @@
+
+--- V-LA0 multicarrier topology regression ---
+  [PASS] return_multicarrier_mode = true（多载波沙盒）
+  [PASS] dynamic_carrier_selection = true（联合模式前置开关）
+
+--- V-LA1 default profile backward compatibility ---
+  [PASS] 缺省 profile 解析成功（旧配置文件直接可用）
+  [PASS] network 组件存在
+  [PASS] carrier_selection_strategy 缺失 → extract false（缺省 Legacy）
+  [PASS] 既有 v5 参数 carrier_switch_confirm_sf=10 原样可读（回归）
+  [PASS] 既有 v5 参数 carrier_switch_min_dwell_sf=38 原样可读（回归）
+
+--- V-LA2 joint profile full parameters ---
+  [PASS] joint profile 解析成功
+  [PASS] carrier_selection_strategy = joint_link_load（string）
+  [PASS] load_balance_threshold = 0.08（double）
+  [PASS] load_confirm_sf = 25（uint）
+  [PASS] load_min_dwell_sf = 250（uint）
+  [PASS] load_smoothing_window = 20（uint）
+  [PASS] max_projected_utilization = 0.85（double）
+  [PASS] v5 参数与新增参数同块共存互不干扰
+
+--- V-LA3 partial profile (missing params fall back) ---
+  [PASS] 部分参数 profile 解析成功
+  [PASS] 部分参数：策略名仍解析
+  [PASS] 部分参数：load_balance_threshold = 0.02
+  [PASS] 部分参数：load_confirm_sf 缺失 → extract false（运行期用缺省 38）
+  [PASS] 部分参数：max_projected_utilization 缺失 → extract false（缺省 0.90）
+
+== conf loadaware: 20 checks, 0 failures ==

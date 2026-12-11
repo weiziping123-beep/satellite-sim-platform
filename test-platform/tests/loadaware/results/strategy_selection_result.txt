@@ -1,0 +1,54 @@
+
+--- T1 legacy equivalence vs v5 reference (5000 randomized cases) ---
+  [PASS] T1: Legacy evaluate 与 v5 参考实现 5000 例零偏差
+  [PASS] T1: 上调候选=严格更高 fmt 组
+  [PASS] T1: 确认/驻留阈值使用 v5 参数原值
+  [PASS] T1: confirm_sf=0 静态模式无候选（v4 兼容）
+
+--- T2 positional bijection predicates + old greedy defect replay ---
+  [PASS] T2: V5 容量校验 ±1 容差覆盖组池 ceil vs phy 截断（44167/44166）
+  [PASS] T2: 旧贪心匹配复现双命中缺陷（两组均→phy0）
+  [PASS] T2: 位序双射下 group0→phy0、group1→phy1（不再双命中）
+
+--- T3 pickInitialGroup load-aware placement ---
+  [PASS] T3: 无历史时取最低可行组 ID（确定性）
+  [PASS] T3: 平滑负载最低者胜（g0 0.68 > g1 0.045 → g1）
+  [PASS] T3: servable=0 组跳过
+  [PASS] T3: 全部不可行返回 -1（回退轮询契约）
+
+--- T4 dynamic load balancing trigger ---
+  [PASS] T4: U_cur=0.90、U_proj=0.05、差 0.85≥0.05 → 迁移候选 g1
+  [PASS] T4: 等效率域迁移服务档不变
+  [PASS] T4: 负载迁移原因码 7/8
+  [PASS] T4: 负载迁移确认/驻留用独立参数（非 v5 的 10/38）
+  [PASS] T4: 观测字段（当前/预测负载率）正确填写
+
+--- T5 bidirectional migration ---
+  [PASS] T5: 方向 A g0→g1
+  [PASS] T5: 方向 B g1→g0
+
+--- T6 link quality absolute priority ---
+  [PASS] T6: 严格更高 fmt 组存在时第一级上调优先（不受负载影响）
+  [PASS] T6: 更低服务档组被排除出均衡域（质量优先红线）
+
+--- T7 hysteresis threshold + independent anti-flapping params ---
+  [PASS] T7: 负载差 0.02 < 阈值 0.05 → 不触发（防抖）
+  [PASS] T7: 负载差恰等于阈值 → 触发（≥ 语义）
+  [PASS] T7: load_confirm_sf=0 时负载迁移关闭（第一级不受影响）
+
+--- T8 capacity guard (max projected utilization) ---
+  [PASS] T8: 预测负载 0.92 > 0.90 被容量守卫排除（阈值已满足）
+  [PASS] T8: 预测负载 0.89 ≤ 0.90 → 候选成立
+
+--- T10 degenerate inputs and defensive guards ---
+  [PASS] T10: S_term=0 零需求不迁移
+  [PASS] T10: 空组向量安全返回无候选
+  [PASS] T10: 容量=0 组被排除（除零防护）
+  [PASS] T10: U_proj 并列取组 ID 升序（确定性）
+
+--- T12 single-group degenerate (no candidates, no crash) ---
+  [PASS] T12: 单组配置两级均无候选（行为与 Legacy 等价）
+  [PASS] T12: 单组初始落位可行 → 组 0
+  [PASS] T12: 单组不可行 → -1 回退
+
+== strategy selection: 32 checks, 0 failures ==

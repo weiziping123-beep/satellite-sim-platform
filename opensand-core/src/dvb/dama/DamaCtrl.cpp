@@ -1,0 +1,730 @@
+/*
+ *
+ * OpenSAND is an emulation testbed aiming to represent in a cost effective way a
+ * satellite telecommunication system for research and engineering activities.
+ *
+ *
+ * Copyright © 2019 TAS
+ *
+ *
+ * This file is part of the OpenSAND testbed.
+ *
+ *
+ * OpenSAND is free software : you can redistribute it and/or modify it under
+ * the terms of the GNU Lesser General Public License as published by the Free
+ * Software Foundation, either version 3 of the License, or (at your option)
+ * any later version.
+ *
+ * This program is distributed in the hope that it will be useful, but WITHOUT
+ * ANY WARRANTY, without even the implied warranty of MERCHANTABILITY or
+ * FITNESS FOR A PARTICULAR PURPOSE. See the GNU Lesser General Public License
+ * for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public License
+ * along with this program. If not, see http://www.gnu.org/licenses/.
+ *
+ */
+
+/**
+ * @file    DamaCtrl.cpp
+ * @brief   This class defines the DAMA controller interfaces
+ * @author  Audric Schiltknecht / Viveris Technologies
+ * @author  Julien Bernard / Viveris Technologies
+ * @author  Aurelien DELRIEU <adelrieu@toulouse.viveris.com>
+ */
+
+
+#include <math.h>
+#include <algorithm>
+
+#include <opensand_output/Output.h>
+
+#include "DamaCtrl.h"
+#include "OpenSandModelConf.h"
+
+
+DamaCtrl::DamaCtrl(spot_id_t spot):
+	is_parent_init(false),
+	terminals(), // TODO not very useful, they are stored in categories
+	current_superframe_sf(0),
+	frame_duration(0),
+	rbdc_timeout_sf(0),
+	fca_kbps(0),
+	carrier_switch_confirm_sf(0), // fix 2026-10-27 v5：缺省静态模式（上调切换关闭）
+	carrier_switch_dwell_sf(0),    // fix 2026-10-27 v5：缺省不限驻留
+	enable_rbdc(false),
+	enable_vbdc(false),
+	available_bandplan_khz(0),
+	categories(),
+	terminal_affectation(),
+	default_category(NULL),
+	input_sts(NULL),
+	input_modcod_def(NULL),
+	simulated(false),
+	spot_id(spot)
+{
+	// Output Log
+	auto output = Output::Get();
+	this->log_init = output->registerLog(LEVEL_WARNING, "Dvb.init");
+	this->log_logon = output->registerLog(LEVEL_WARNING, "Dvb.DamaCtrl.Logon");
+	this->log_super_frame_tick = output->registerLog(LEVEL_WARNING, "Dvb.DamaCtrl.SuperFrameTick");
+	this->log_run_dama = output->registerLog(LEVEL_WARNING, "Dvb.DamaCtrl.RunDama");
+	this->log_sac = output->registerLog(LEVEL_WARNING, "Dvb.SAC");
+	this->log_ttp = output->registerLog(LEVEL_WARNING, "Dvb.TTP");
+	this->log_pep = output->registerLog(LEVEL_WARNING, "Dvb.Ncc.PEP");
+	this->log_fmt = output->registerLog(LEVEL_WARNING, "Dvb.Fmt.Update");
+
+	// generate probes prefix
+	bool is_sat = OpenSandModelConf::Get()->getComponentType() == Component::satellite;
+	this->output_prefix = generateProbePrefix(spot_id, Component::gateway, is_sat);
+}
+
+DamaCtrl::~DamaCtrl()
+{
+	this->terminals.clear();
+	this->categories.clear();
+	this->terminal_affectation.clear();
+}
+
+bool DamaCtrl::initParent(time_us_t frame_duration,
+                          time_sf_t rbdc_timeout_sf,
+                          rate_kbps_t fca_kbps,
+                          TerminalCategories<TerminalCategoryDama> categories,
+                          TerminalMapping<TerminalCategoryDama> terminal_affectation,
+                          std::shared_ptr<TerminalCategoryDama> default_category,
+                          std::shared_ptr<const StFmtSimuList> input_sts,
+                          FmtDefinitionTable *const input_modcod_def,
+                          bool simulated)
+{
+	this->frame_duration = frame_duration;
+	this->rbdc_timeout_sf = rbdc_timeout_sf;
+	this->fca_kbps = fca_kbps;
+	this->input_sts = input_sts;
+	this->input_modcod_def = input_modcod_def;
+	this->simulated = simulated;
+
+	this->categories = categories;
+
+	// we keep terminal affectation and default category but these affectations
+	// and the default category can concern non DAMA categories
+	// so be careful when adding a new terminal
+	this->terminal_affectation = terminal_affectation;
+
+	this->default_category = default_category;
+	if(!this->default_category)
+	{
+		LOG(this->log_init, LEVEL_WARNING,
+		    "No default terminal affectation defined, "
+		    "some terminals may not be able to log\n");
+	}
+
+	this->is_parent_init = true;
+
+	if(!this->initOutput())
+	{
+		LOG(this->log_init, LEVEL_ERROR,
+		    "the output probes and stats initialization have "
+		    "failed\n");
+		goto error;
+	}
+
+	return true;
+error:
+	return false;
+}
+
+bool DamaCtrl::initOutput()
+{
+	auto output = Output::Get();
+
+	// RBDC request number
+	this->probe_gw_rbdc_req_num =
+	    output->registerProbe<int>(output_prefix + "RBDC.RBDC request number", "", true, SAMPLE_LAST);
+	this->gw_rbdc_req_num = 0;
+
+	// RBDC requested capacity
+	this->probe_gw_rbdc_req_size =
+	    output->registerProbe<int>(output_prefix + "RBDC.RBDC requested capacity", "Kbits/s", true, SAMPLE_LAST);
+
+	// VBDC request number
+	this->probe_gw_vbdc_req_num =
+	    output->registerProbe<int>(output_prefix + "VBDC.VBDC request number", "", true, SAMPLE_LAST);
+	this->gw_vbdc_req_num = 0;
+
+	// VBDC Requested capacity
+	this->probe_gw_vbdc_req_size =
+	    output->registerProbe<int>(output_prefix + "VBDC.VBDC requested capacity", "Kbits", true, SAMPLE_LAST);
+
+	// Allocated ressources
+	// CRA allocation
+	this->probe_gw_cra_alloc =
+	    output->registerProbe<int>(output_prefix + "Global.CRA allocated", "Kbits/s", true, SAMPLE_LAST);
+	this->gw_cra_alloc_kbps = 0;
+
+	// RBDC max
+	this->probe_gw_rbdc_max =
+	    output->registerProbe<int>(output_prefix + "RBDC.RBDC max", "Kbits/s", true, SAMPLE_LAST);
+	this->gw_rbdc_max_kbps = 0;
+
+	// RBDC allocation
+	this->probe_gw_rbdc_alloc =
+	    output->registerProbe<int>(output_prefix + "RBDC.RBDC allocated", "Kbits/s", true, SAMPLE_LAST);
+
+	// VBDC allocation
+	this->probe_gw_vbdc_alloc =
+	    output->registerProbe<int>(output_prefix + "VBDC.VBDC allocated", "Kbits", true, SAMPLE_LAST);
+
+	// FCA allocation
+	if(this->fca_kbps != 0)
+	{
+		// only create FCA probe if it is enabled
+		this->probe_gw_fca_alloc =
+		    output->registerProbe<int>(output_prefix + "Global.FCA allocated", "Kbits/s", true, SAMPLE_LAST);
+	}
+
+	// Total and remaining capacity
+	this->probe_gw_return_total_capacity = this->generateGwCapacityProbe("Available");
+	this->probe_gw_return_remaining_capacity = this->generateGwCapacityProbe("Remaining");
+	this->gw_remaining_capacity = 0;
+
+	// Logged ST number
+	this->probe_gw_st_num =
+	    output->registerProbe<int>(output_prefix + "Global.ST number", "", true, SAMPLE_LAST);
+	this->gw_st_num = 0;
+
+	// ---- fix 2026-10-23：逐终端 DAMA 探针提前到 init 期注册 ----
+	// 原实现只在 hereLogon（终端登录时）注册 st{N}_allocation.* 探针，
+	// 而 CSV 列头在实体启动 configure() 时一次性定稿（FileStatHandler::configure），
+	// 登录期注册晚于列头 → st{N}_allocation.* 列丢失（长期缺失）。
+	// 改法：依据 init 期可用的终端分类映射 terminal_affectation 预注册全部接入终端
+	//（含 CRA/RBDC 分配与新增的逐终端 RBDC 受理请求探针），保证列头包含；
+	// 登录分支保留为兜底（拓扑影响之外的新终端在登录时补注册，不重复）。
+	for (const auto &term_it: this->terminal_affectation)
+	{
+		tal_id_t tal_id = term_it.first;
+		if(tal_id == 0 || tal_id >= BROADCAST_TAL_ID
+		   || this->probes_st_cra_alloc.count(tal_id))
+		{
+			continue;
+		}
+		auto prefix = output_prefix + "st" + std::to_string(tal_id) + "_allocation.";
+		this->probes_st_cra_alloc[tal_id] =
+		    output->registerProbe<int>(prefix + "CRA allocation", "Kbits/s", true, SAMPLE_MAX);
+		this->probes_st_rbdc_max[tal_id] =
+		    output->registerProbe<int>(prefix + "RBDC max", "Kbits/s", true, SAMPLE_MAX);
+		this->probes_st_rbdc_alloc[tal_id] =
+		    output->registerProbe<int>(prefix + "RBDC allocation", "Kbits/s", true, SAMPLE_MAX);
+		this->probes_st_rbdc_req[tal_id] =
+		    output->registerProbe<int>(prefix + "RBDC requested capacity", "Kbits/s", true, SAMPLE_LAST);
+		this->probes_st_vbdc_alloc[tal_id] =
+		    output->registerProbe<int>(prefix + "VBDC allocation", "Kbits", true, SAMPLE_SUM);
+		if(this->fca_kbps != 0)
+		{
+			this->probes_st_fca_alloc[tal_id] =
+			    output->registerProbe<int>(prefix + "FCA allocation", "Kbits/s", true, SAMPLE_MAX);
+		}
+		// fix 2026-10-26 P2：载波选择决策观测探针（init 期预注册，纯观测，
+		// 不参与任何决策逻辑；SAMPLE_LAST=统计周期末次决策，switch count=周期内累计）
+		this->probes_st_carrier_group[tal_id] =
+		    output->registerProbe<int>(prefix + "Carrier group id", "group id", true, SAMPLE_LAST);
+		this->probes_st_carrier_group_before[tal_id] =
+		    output->registerProbe<int>(prefix + "Carrier group id before", "group id", true, SAMPLE_LAST);
+		this->probes_st_served_modcod[tal_id] =
+		    output->registerProbe<int>(prefix + "Served MODCOD", "modcod index", true, SAMPLE_LAST);
+		this->probes_st_served_modcod_before[tal_id] =
+		    output->registerProbe<int>(prefix + "Served MODCOD before", "modcod index", true, SAMPLE_LAST);
+		this->probes_st_required_modcod[tal_id] =
+		    output->registerProbe<int>(prefix + "Required MODCOD", "modcod index", true, SAMPLE_LAST);
+		this->probes_st_carrier_switch_count[tal_id] =
+		    output->registerProbe<int>(prefix + "Carrier switch count", "", true, SAMPLE_SUM);
+		this->probes_st_carrier_switch_reason[tal_id] =
+		    output->registerProbe<int>(prefix + "Carrier switch reason", "", true, SAMPLE_LAST);
+		this->probes_st_carrier_candidates[tal_id] =
+		    output->registerProbe<int>(prefix + "Carrier candidates feasible", "bitmask", true, SAMPLE_LAST);
+		// fix 2026-10-27 v5：上调候选组探针（动态选择观测）
+		this->probes_st_carrier_candidate_group[tal_id] =
+		    output->registerProbe<int>(prefix + "Carrier candidate group", "group id", true, SAMPLE_LAST);
+		// fix 2026-11-01 Phase4-MB：动态载波选择观测探针
+		// fix 2026-11-02 收尾整改：phy_switch/exhausted 每超帧 put 事件增量
+		// （0/1），SAMPLE_SUM 聚合 → CSV 行值 = 统计周期内事件次数（与 v5
+		// carrier_switch_count 同语义，网管窗口值 = 行求和成立）；
+		// allocated_phy 为状态量（SAMPLE_LAST，周期末当前分配值）
+		this->probes_st_allocated_phy[tal_id] =
+		    output->registerProbe<int>(prefix + "Allocated phy carrier id", "phy carrier id", true, SAMPLE_LAST);
+		this->probes_st_phy_switch_count[tal_id] =
+		    output->registerProbe<int>(prefix + "Phy carrier switch count", "", true, SAMPLE_SUM);
+		this->probes_st_capacity_exhausted[tal_id] =
+		    output->registerProbe<int>(prefix + "Phy capacity exhausted count", "", true, SAMPLE_SUM);
+		// fix 2026-11-05 v6：TTP 时隙计划观测探针（纯观测。SAMPLE_LAST=输出周期末
+		// 最后一个超帧的计划；不参与任何调度/发送逻辑；详见
+		// test-platform/docs/V2时隙探针接入实施方案.md）
+		this->probes_st_ttp_superframe[tal_id] =
+		    output->registerProbe<int>(prefix + "TTP superframe", "superframe number", true, SAMPLE_LAST);
+		this->probes_st_ttp_frame_id[tal_id] =
+		    output->registerProbe<int>(prefix + "TTP frame id", "frame id", true, SAMPLE_LAST);
+		this->probes_st_ttp_slot_start[tal_id] =
+		    output->registerProbe<int>(prefix + "TTP slot start", "slot index", true, SAMPLE_LAST);
+		this->probes_st_ttp_slot_count[tal_id] =
+		    output->registerProbe<int>(prefix + "TTP slot count", "slot count", true, SAMPLE_LAST);
+		this->probes_st_ttp_sym_start[tal_id] =
+		    output->registerProbe<int>(prefix + "TTP sym start", "symbol index", true, SAMPLE_LAST);
+		this->probes_st_ttp_sym_count[tal_id] =
+		    output->registerProbe<int>(prefix + "TTP sym count", "symbol count", true, SAMPLE_LAST);
+		this->probes_st_ttp_plan_kbit[tal_id] =
+		    output->registerProbe<int>(prefix + "TTP plan kbit", "kbit", true, SAMPLE_LAST);
+		LOG(this->log_init, LEVEL_NOTICE,
+		    "pre-registered per-ST DAMA probes for ST%u (fix 2026-10-23)\n",
+		    tal_id);
+	}
+
+	// Register output probes for simulated STs
+	if(this->simulated)
+	{
+		// tal_id 0 is for GW so it is unused
+		tal_id_t tal_id = 0;
+		auto probe_cra = output->registerProbe<int>(output_prefix + "Simulated_ST.CRA allocation",
+		                                            "Kbits/s", true, SAMPLE_MAX);
+		this->probes_st_cra_alloc.emplace(tal_id, probe_cra);
+
+		auto probe_rbdc_max = output->registerProbe<int>(output_prefix + "Simulated_ST.RBDC max",
+		                                                 "Kbits/s", true, SAMPLE_MAX);
+		this->probes_st_rbdc_max.emplace(tal_id, probe_rbdc_max);
+
+		auto probe_rbdc = output->registerProbe<int>(output_prefix + "Simulated_ST.RBDC allocation",
+		                                             "Kbits/s", true, SAMPLE_MAX);
+		this->probes_st_rbdc_alloc.emplace(tal_id, probe_rbdc);
+
+		auto probe_vbdc = output->registerProbe<int>(output_prefix + "Simulated_ST.VBDC allocation",
+		                                             "Kbits", true, SAMPLE_SUM);
+		this->probes_st_vbdc_alloc.emplace(tal_id, probe_vbdc);
+
+		// only create FCA probe if it is enabled
+		if(this->fca_kbps != 0)
+		{
+			auto probe_fca = output->registerProbe<int>(output_prefix + "Simulated_ST.FCA allocation",
+			                                            "Kbits/s", true, SAMPLE_MAX);
+			this->probes_st_fca_alloc.emplace(tal_id, probe_fca);
+		}
+	}
+
+	return true;
+}
+
+bool DamaCtrl::hereIsLogon(Rt::Ptr<LogonRequest> logon)
+{
+	tal_id_t tal_id = logon->getMac();
+	rate_kbps_t cra_kbps = logon->getRtBandwidth();
+	rate_kbps_t max_rbdc_kbps = logon->getMaxRbdc();
+	vol_kb_t max_vbdc_kb = logon->getMaxVbdc();
+	LOG(this->log_logon, LEVEL_INFO,
+	    "New ST: #%u, with CRA: %u bits/sec\n", tal_id, cra_kbps);
+
+	DamaTerminalList::iterator it;
+	it = this->terminals.find(tal_id);
+	if(it == this->terminals.end())
+	{
+		TerminalMapping<TerminalCategoryDama>::const_iterator it;
+		TerminalCategories<TerminalCategoryDama>::const_iterator category_it;
+		std::shared_ptr<TerminalCategoryDama> category;
+		std::vector<CarriersGroupDama *> carriers;
+		std::vector<CarriersGroupDama *>::const_iterator carrier_it;
+		uint32_t max_capa_kbps = 0;
+
+		// Find the associated category
+		it = this->terminal_affectation.find(tal_id);
+		if(it == this->terminal_affectation.end())
+		{
+			if(!this->default_category)
+			{
+				LOG(this->log_logon, LEVEL_WARNING,
+				    "ST #%u cannot be logged, there is no default category\n",
+				    tal_id);
+				return false;
+			}
+			LOG(this->log_logon, LEVEL_INFO,
+			    "ST #%d is not affected to a category, using "
+			    "default: %s\n", tal_id,
+			    this->default_category->getLabel().c_str());
+			category = this->default_category;
+		}
+		else
+		{
+			category = (*it).second;
+			if(!category)
+			{
+				LOG(this->log_logon, LEVEL_INFO,
+				    "Terminal %d does not use DAMA\n",
+				    tal_id);
+				return true;
+			}
+		}
+
+		// check if the category is concerned by DAMA
+		if(this->categories.find(category->getLabel()) == this->categories.end())
+		{
+			LOG(this->log_logon, LEVEL_INFO,
+			    "Terminal %u is affected to non DAMA category\n", tal_id);
+			return true;
+		}
+
+		// create the terminal
+		std::shared_ptr<TerminalContextDama> terminal;
+		if(!this->createTerminal(terminal,
+		                         tal_id,
+		                         cra_kbps,
+		                         max_rbdc_kbps,
+		                         this->rbdc_timeout_sf,
+		                         max_vbdc_kb))
+		{
+			LOG(this->log_logon, LEVEL_ERROR,
+			    "Cannot create terminal context for ST #%d\n",
+			    tal_id);
+			return false;
+		}
+
+		if(tal_id < BROADCAST_TAL_ID)
+		{
+			auto output = Output::Get();
+
+			auto prefix = output_prefix + "st" + std::to_string(tal_id) + "_allocation.";
+
+			// Output probes and stats（fix 2026-10-23：init 期已预注册的终端不再重复注册；
+			// 此处仅兜底补注册 init 期不可见的终端）
+			if(!this->probes_st_cra_alloc.count(tal_id))
+			{
+				auto probe_cra = output->registerProbe<int>(prefix + "CRA allocation",
+				                                            "Kbits/s", true, SAMPLE_MAX);
+				this->probes_st_cra_alloc.emplace(tal_id, probe_cra);
+
+				auto probe_rbdc_max = output->registerProbe<int>(prefix + "RBDC max",
+				                                                 "Kbits/s", true, SAMPLE_MAX);
+				this->probes_st_rbdc_max.emplace(tal_id, probe_rbdc_max);
+
+				auto probe_rbdc = output->registerProbe<int>(prefix + "RBDC allocation",
+				                                             "Kbits/s", true, SAMPLE_MAX);
+				this->probes_st_rbdc_alloc.emplace(tal_id, probe_rbdc);
+
+				auto probe_vbdc = output->registerProbe<int>(prefix + "VBDC allocation",
+				                                             "Kbits", true, SAMPLE_SUM);
+				this->probes_st_vbdc_alloc.emplace(tal_id, probe_vbdc);
+
+				// only create FCA probe if it is enabled
+				if(this->fca_kbps != 0)
+				{
+					auto probe_fca = output->registerProbe<int>(prefix + "FCA allocation",
+					                                            "Kbits/s", true, SAMPLE_MAX);
+					this->probes_st_fca_alloc.emplace(tal_id, probe_fca);
+				}
+			}
+			if(!this->probes_st_rbdc_req.count(tal_id))
+			{
+				auto probe_req = output->registerProbe<int>(prefix + "RBDC requested capacity",
+				                                            "Kbits/s", true, SAMPLE_LAST);
+				this->probes_st_rbdc_req.emplace(tal_id, probe_req);
+			}
+		}
+
+		// Add the new terminal to the list
+		this->terminals.insert({tal_id, terminal});
+
+		// add terminal in category and inform terminal of its category
+		category->addTerminal(terminal);
+		terminal->setCurrentCategory(category->getLabel());
+		LOG(this->log_logon, LEVEL_NOTICE,
+		    "Add terminal %u in category %s\n",
+		    tal_id, category->getLabel().c_str());
+		if(tal_id > BROADCAST_TAL_ID)
+		{
+			this->record_event("LOGON st", logon->getMac(),
+			                   " rt=", logon->getRtBandwidth(),
+			                   " rbdc=", max_rbdc_kbps,
+			                   " vbdc=", max_vbdc_kb);
+		}
+		
+		// Output probes and stats
+		this->gw_st_num += 1;
+		this->gw_rbdc_max_kbps += max_rbdc_kbps;
+		this->probe_gw_rbdc_max->put(gw_rbdc_max_kbps);
+
+		// check that CRA is not too high, else print a warning !
+		for (auto &&carriers: category->getCarriersGroups())
+		{
+			// we can use the same function that convert sym to kbits
+			// for conversion from sym/s to kbits/s
+			max_capa_kbps +=
+					// the last FMT ID in getFmtIds() is the one
+					// which will give us the higher rate
+					this->input_modcod_def->symToKbits(carriers.getFmtIds().back(),
+					                                   carriers.getSymbolRate() *
+					                                   carriers.getCarriersNumber());
+		}
+
+		if(cra_kbps > max_capa_kbps)
+		{
+			LOG(this->log_logon, LEVEL_WARNING,
+			    "The CRA value for ST%u is too high compared to "
+			    "the maximum carrier capacity (%u > %u)\n",
+			    tal_id, cra_kbps, max_capa_kbps);
+		}
+
+	}
+	else
+	{
+		LOG(this->log_logon, LEVEL_NOTICE,
+		    "Duplicate logon received for ST #%u\n", tal_id);
+	}
+
+
+	return true;
+}
+
+bool DamaCtrl::hereIsLogoff(Rt::Ptr<Logoff> logoff)
+{
+	tal_id_t tal_id = logoff->getMac();
+
+	auto it = this->terminals.find(tal_id);
+	if(it == this->terminals.end())
+	{
+		LOG(this->log_logon, LEVEL_INFO,
+		    "No ST found for id %u\n", tal_id);
+		return false;
+	}
+
+	auto terminal = it->second;
+
+	// Output probes and stats
+	this->gw_st_num -= 1;
+	this->gw_rbdc_max_kbps -= terminal->getMaxRbdc();
+	this->probe_gw_rbdc_max->put(this->gw_rbdc_max_kbps);
+
+	// remove terminal from the list
+	this->terminals.erase(terminal->getTerminalId());
+
+	// remove terminal from the terminal category
+	auto category_it = this->categories.find(terminal->getCurrentCategory());
+	if(category_it != this->categories.end())
+	{
+		auto category = category_it->second;
+		if(!category->removeTerminal(terminal))
+		{
+			return false;
+		}
+	}
+
+	if(tal_id > BROADCAST_TAL_ID)
+	{
+		this->record_event("LOGOFF st", tal_id);
+	}
+
+	return true;
+}
+
+bool DamaCtrl::runOnSuperFrameChange(time_sf_t superframe_number_sf)
+{
+	this->current_superframe_sf = superframe_number_sf;
+
+	// reset capacity of carriers
+	if(!this->resetCarriersCapacity())
+	{
+		LOG(this->log_run_dama, LEVEL_ERROR,
+		    "SF#%u: Cannot reset carriers capacity\n",
+		    this->current_superframe_sf);
+		return false;
+	}
+
+	// update wave forms
+	if(!this->updateWaveForms())
+	{
+		LOG(this->log_run_dama, LEVEL_ERROR,
+		    "SF#%u: Cannot update wave forms\n",
+		    this->current_superframe_sf);
+		return false;
+	}
+
+	//TODO: update RBDC credit here, not in reset terminals allocation
+	if(!this->computeTerminalsAllocations())
+	{
+		LOG(this->log_super_frame_tick, LEVEL_ERROR,
+		    "SF#%u: Cannot compute terminals allocations\n",
+		    this->current_superframe_sf);
+		return false;
+	}
+
+	return 0;
+}
+
+
+bool DamaCtrl::computeTerminalsAllocations()
+{
+	DamaTerminalList::iterator tal_it;
+
+	// reset the terminals allocations
+	if(!this->resetTerminalsAllocations())
+	{
+		LOG(this->log_run_dama, LEVEL_ERROR,
+		    "SF#%u: Cannot reset terminals allocations\n",
+		    this->current_superframe_sf);
+		return false;
+	}
+
+	if(!this->computeTerminalsCraAllocation())
+	{
+		LOG(this->log_run_dama, LEVEL_ERROR,
+		    "SF#%u: Cannot compute terminals CRA allocation\n",
+		    this->current_superframe_sf);
+		return false;
+	}
+
+	if(!this->enable_rbdc)
+	{
+		// Output stats and probes
+		for(tal_it = this->terminals.begin(); tal_it != this->terminals.end(); ++tal_it)
+		{
+			tal_id_t tal_id = tal_it->first;
+			if(tal_id < BROADCAST_TAL_ID)
+			{
+				this->probes_st_rbdc_alloc[tal_id]->put(0);
+			}
+		}
+		if(this->simulated)
+		{
+			this->probes_st_rbdc_alloc[0]->put(0);
+		}
+		this->probe_gw_rbdc_req_num->put(0);
+		this->probe_gw_rbdc_req_size->put(0);
+		this->probe_gw_rbdc_alloc->put(0);
+	}
+	else if(!this->computeTerminalsRbdcAllocation())
+	{
+		LOG(this->log_run_dama, LEVEL_ERROR,
+		    "SF#%u: Cannot compute terminals RBDC allocation\n",
+		    this->current_superframe_sf);
+		return false;
+	}
+
+	if(!this->enable_vbdc)
+	{
+		// Output stats and probes
+		for(tal_it = this->terminals.begin(); tal_it != this->terminals.end(); ++tal_it)
+		{
+			tal_id_t tal_id = tal_it->first;
+			if(tal_id < BROADCAST_TAL_ID)
+			{
+				this->probes_st_vbdc_alloc[tal_id]->put(0);
+			}
+		}
+		if(this->simulated)
+		{
+			this->probes_st_vbdc_alloc[0]->put(0);
+		}
+
+
+		this->probe_gw_vbdc_req_num->put(0);
+		this->probe_gw_vbdc_req_size->put(0);
+		this->probe_gw_vbdc_alloc->put(0);
+	}
+	else if(!this->computeTerminalsVbdcAllocation())
+	{
+		LOG(this->log_run_dama, LEVEL_ERROR,
+		    "SF#%u: Cannot compute terminals VBDC allocation\n",
+		    this->current_superframe_sf);
+		return false;
+	}
+
+	if(!this->computeTerminalsFcaAllocation())
+	{
+		LOG(this->log_run_dama, LEVEL_ERROR,
+		    "SF#%u: Cannot compute terminals FCA allocation\n",
+		    this->current_superframe_sf);
+		return false;
+	}
+
+	return true;
+}
+
+void DamaCtrl::setRecordFile(std::ostream *event_stream)
+{
+	this->event_file = event_stream;
+	this->record_event("# --------------------------------------\n");
+}
+
+// TODO disable timers on probes if output is disabled
+// and event to reactivate them ?!
+void DamaCtrl::updateStatistics(time_ms_t UNUSED(period_ms))
+{
+	int simu_cra = 0;
+	int simu_rbdc = 0;
+	TerminalCategories<TerminalCategoryDama>::iterator cat_it;
+
+	// Update probes and stats
+	this->probe_gw_st_num->put(this->gw_st_num);
+	this->probe_gw_cra_alloc->put(this->gw_cra_alloc_kbps);
+	this->probe_gw_rbdc_max->put(this->gw_rbdc_max_kbps);
+	for(DamaTerminalList::iterator it = this->terminals.begin();
+	    it != this->terminals.end(); ++it)
+	{
+		tal_id_t tal_id = it->first;
+		std::shared_ptr<TerminalContextDama> terminal = it->second;
+		if(tal_id > BROADCAST_TAL_ID)
+		{
+			simu_cra += terminal->getRequiredCra();
+			simu_rbdc += terminal->getMaxRbdc();
+		}
+		else
+		{
+			this->probes_st_cra_alloc[tal_id]->put(
+				terminal->getRequiredCra());
+			this->probes_st_rbdc_max[tal_id]->put(
+				terminal->getMaxRbdc());
+		}
+	}
+	if(this->simulated)
+	{
+		this->probes_st_cra_alloc[0]->put(simu_cra);
+		this->probes_st_rbdc_max[0]->put(simu_rbdc);
+	}
+	this->probe_gw_return_remaining_capacity->put(this->gw_remaining_capacity);
+	for(cat_it = this->categories.begin();
+	    cat_it != categories.end(); ++cat_it)
+	{
+		std::shared_ptr<TerminalCategoryDama> category = cat_it->second;
+		std::string label = category->getLabel();
+		this->probes_category_return_remaining_capacity[label]->put(
+			this->category_return_remaining_capacity[label]);
+		for (auto &&carriers: category->getCarriersGroups())
+		{
+			unsigned int carrier_id = carriers.getCarriersId();
+
+			// Create the probes if they don't exist yet
+			// (necessary in case of carrier modifications with SVNO interface)
+			auto &probes_remain_capa = this->probes_carrier_return_remaining_capacity[label];
+			if (probes_remain_capa.find(carrier_id) == probes_remain_capa.end())
+			{
+				auto probe = this->generateCarrierCapacityProbe(label, carrier_id, "Remaining");
+				probes_remain_capa.emplace(carrier_id, probe);
+			}
+			auto &remain_capa = this->carrier_return_remaining_capacity[label];
+			if(remain_capa.find(carrier_id) == remain_capa.end())
+			{
+				remain_capa.insert({carrier_id, 0});
+			}
+			probes_remain_capa[carrier_id]->put(remain_capa[carrier_id]);
+		}
+	}
+}
+
+TerminalCategories<TerminalCategoryDama> *DamaCtrl::getCategories()
+{
+	return &(this->categories);
+}
+
+std::shared_ptr<TerminalContextDama> DamaCtrl::getTerminalContext(tal_id_t tal_id) const
+{
+	auto it = this->terminals.find(tal_id);
+	if(it == this->terminals.end())
+	{
+		return nullptr;
+	}
+
+	return it->second;
+}

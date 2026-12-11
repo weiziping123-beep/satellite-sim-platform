@@ -1,0 +1,23 @@
+test_01_validate_preview (__main__.ParamWriteChainTest.test_01_validate_preview) ... ok
+test_02_validate_warns_joint_gates (__main__.ParamWriteChainTest.test_02_validate_warns_joint_gates) ... ok
+test_03_validate_rejects_bad_values (__main__.ParamWriteChainTest.test_03_validate_rejects_bad_values) ... ok
+test_04_write_then_readback_then_restore (__main__.ParamWriteChainTest.test_04_write_then_readback_then_restore) ... /home/zpwei/opensand/test-platform/tests/loadaware/test_params_write.py:91: ResourceWarning: unclosed file <_io.TextIOWrapper name='/home/zpwei/opensand/.temp/loadaware/tests/et2/gw/profile.xml' mode='r' encoding='utf-8'>
+  self.assertIn("joint_link_load", open(GW_PROFILE, encoding="utf-8").read())
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/zpwei/opensand/test-platform/tests/loadaware/test_params_write.py:111: ResourceWarning: unclosed file <_io.TextIOWrapper name='/home/zpwei/opensand/.temp/loadaware/tests/et2/gw/profile.xml' mode='r' encoding='utf-8'>
+  self.assertNotIn("joint_link_load", open(GW_PROFILE, encoding="utf-8").read())
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/zpwei/opensand/test-platform/tests/loadaware/test_params_write.py:113: ResourceWarning: unclosed file <_io.TextIOWrapper name='/home/zpwei/opensand/.temp/loadaware/tests/et2/gw/profile.xml' mode='r' encoding='utf-8'>
+  self.assertIn("<carrier_switch_confirm_sf>", open(GW_PROFILE, encoding="utf-8").read())
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+ok
+test_05_write_legacy_switch_back (__main__.ParamWriteChainTest.test_05_write_legacy_switch_back) ... /home/zpwei/opensand/test-platform/tests/loadaware/test_params_write.py:120: ResourceWarning: unclosed file <_io.TextIOWrapper name='/home/zpwei/opensand/.temp/loadaware/tests/et2/gw/profile.xml' mode='r' encoding='utf-8'>
+  content = open(GW_PROFILE, encoding="utf-8").read()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+ok
+test_06_production_profile_untouched (__main__.ParamWriteChainTest.test_06_production_profile_untouched) ... ok
+
+----------------------------------------------------------------------
+Ran 6 tests in 1.295s
+
+OK

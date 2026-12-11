@@ -1,0 +1,237 @@
+#!/usr/bin/env bash
+# sim-manager — OpenSAND 仿真环境统一管理入口（P2.5，2026-11-25）
+# ============================================================
+# 复用既有链路（零新逻辑）：参数写入链（validate→write，自动备份）/ warmup 编排 /
+# 特权代理（server → 白名单 agent）/ 载波策略探针。本脚本只做编排与分步展示。
+#
+# 用法（PORT 可用 OPENSAND_PLATFORM_PORT 覆盖，默认 8765）:
+#   ./sim-manager precheck            # 环境预检查（只读：路径/配置产物/端口/磁盘/锁）
+#   ./sim-manager status              # 当前场景识别 + server/锁状态（只读）
+#   ./sim-manager scenarios           # 标准场景清单（只读）
+#   ./sim-manager validate <S1|S2|S3> # 场景 apply 前置校验（只读；S3 含位序双射）
+#   ./sim-manager apply S2            # 场景部署编排（锁 + 校验 + 写链 + 按序重启 + 探针）
+#   ./sim-manager restore --batch <批次> --profile <profile备份>   # 一键还原基线（备份链）
+#   ./sim-manager warmup              # 发起预热（实体未运行时按序拉起，幂等）
+#   ./sim-manager stop                # 停止全部实体（经代理白名单，仅确认属实的进程）
+#   ./sim-manager open                # 打开网管 V2
+#   ./sim-manager lock                # 仿真资源锁状态
+#
+# 安全与红线：
+#   - 写链步骤全部带 X-Sim-Token（资源锁租约）；他人编排期间写请求 409 如实拒绝。
+#   - 任一步失败立即停（失败即停，不继续后续步骤），保留锁状态供诊断，--force-release 可释放。
+#   - S1 场景无独立写链（平台基线即 S1），apply S1 会引导使用 restore 备份链。
+#   - 5-12 波形为 N1 崩溃变体，validate 层直接拒绝；标准场景一律 3-12 兜底集合。
+#   - ST-3 按约定保持离线：按序启动仅 SAT→GW→ST-1→ST-2，绝不越界拉起。
+#   - 实机 apply/restore/warmup/stop 影响运行环境，须在批准的维护窗口执行。
+set -euo pipefail
+cd "$(dirname "$0")"
+
+PORT="${OPENSAND_PLATFORM_PORT:-8765}"
+BASE="http://127.0.0.1:${PORT}"
+PY="${OPENSAND_PYTHON:-/usr/bin/python3}"
+DATA_DIR="data"
+REF_FILE="$DATA_DIR/sim-deploy-ref.json"
+TOK=""
+
+c_info() { printf '\033[1;34m[%s]\033[0m %s\n' "$(date +%H:%M:%S)" "$*"; }
+c_ok()   { printf '\033[1;32m[%s] ✓\033[0m %s\n' "$(date +%H:%M:%S)" "$*"; }
+c_err()  { printf '\033[1;31m[%s] ✗\033[0m %s\n' "$(date +%H:%M:%S)" "$*"; }
+
+api_ok() { echo "$1" | jq -e '.ok == true or .error == null' >/dev/null 2>&1; }
+post() {  # post <path> <json> [带token]
+  local p="$1" b hdr=()
+  b="${2:-}"
+  [ -z "$b" ] && b='{}'
+  if [ -n "$TOK" ]; then hdr=(-H "X-Sim-Token: $TOK"); fi
+  curl -s -X POST "$BASE$p" -H "Content-Type: application/json" "${hdr[@]}" -d "$b"
+}
+getj() { curl -s "$BASE$1"; }
+
+die() { c_err "$*"; [ -n "$TOK" ] && c_err "资源锁仍被本次编排持有（token=$TOK）——排查后执行 ./sim-manager lock 后用 release 或等待租约过期自愈"; exit 1; }
+
+lock_acquire() {
+  R=$(post "/api/sim/lock" "{\"action\":\"acquire\",\"reason\":\"sim-manager $1\",\"ttl_s\":900}")
+  if ! echo "$R" | jq -e '.ok == true' >/dev/null 2>&1; then
+    c_err "获取仿真资源锁失败（当前可能已有编排进行中）：$R"
+    exit 1
+  fi
+  TOK=$(echo "$R" | jq -r '.token')
+  c_ok "已获取仿真资源独占锁（token=${TOK:0:6}…，租约 15 分钟）"
+}
+lock_release() {
+  [ -z "$TOK" ] && return 0
+  post "/api/sim/lock" "{\"action\":\"release\",\"token\":\"$TOK\"}" >/dev/null || true
+  TOK=""; c_ok "已释放仿真资源锁"
+}
+
+cmd_precheck() {
+  c_info "== sim-manager 环境预检查（全部只读）=="
+  [ -d ../ethernet2/gw ] && c_ok "实体配置目录 ethernet2/ 在位" || die "ethernet2/gw 缺失（OPENSAND_ROOT 解析异常）"
+  for f in ../ethernet2/gw/topology_updated.xml ../ethernet2/gw/infrastructure_updated.xml ../ethernet2/gw/profile.xml; do
+    [ -f "$f" ] && c_ok "GW 配置产物 $(basename "$f") 在位" || c_err "缺失 $f（需 make generate-xml 或部署产物生成）"
+  done
+  [ -d ../opensandLogs ] && c_ok "日志目录 opensandLogs/ 在位" || c_err "opensandLogs/ 不存在（实体从未运行时正常）"
+  curl -s -m 2 -o /dev/null "$BASE/api/overview" && c_ok "平台 server 在线（:$PORT）" || c_err "server 未运行（先 ./warmup.sh 或 start.sh）"
+  DFB=$(df -BG . | awk 'NR==2{print $4}' | tr -d G); [ "${DFB:-0}" -ge 5 ] && c_ok "磁盘剩余 ${DFB}G ≥ 5G" || c_err "磁盘剩余不足 5G（当前 ${DFB}G）"
+  AG=$(getj /api/console/agents-status | jq -r '.agent.agent_authorized // false')
+  [ "$AG" = "true" ] && c_ok "特权代理已授权（NOPASSWD 白名单）" || c_err "特权代理未授权（预热/启停将不可用，按页面指引配置）"
+  LK=$(getj /api/sim/lock/status | jq -r '.holder // empty')
+  [ -z "$LK" ] && c_ok "仿真资源锁空闲" || c_err "资源锁被占用：$LK"
+}
+
+cmd_status() {
+  getj /api/v2/scenarios | jq '{current: .current, scenarios: [.scenarios[] | {id, name, status}]}'
+  echo "-- 锁: $(getj /api/sim/lock/status | jq -c '.holder // "空闲"')"
+}
+
+cmd_validate() {
+  local sid="${1:-}"
+  [ -z "$sid" ] && die "用法: ./sim-manager validate <S1|S2|S3>"
+  STATES=$(getj "/api/v2/terminals?range=5" | jq -c '[.terminals[] | {id, carrier_group, phy_carrier: {gw_allocated: .phy_carrier.gw_allocated}}]')
+  R=$(post "/api/v2/scenario/validate" "{\"id\":\"$sid\",\"terminal_states\":$STATES}")
+  echo "$R" | jq .
+  echo "$R" | jq -e '.ok == true' >/dev/null 2>&1 || exit 1
+}
+
+step() { # step <名称> <执行函数>
+  c_info "步骤 $((STEP++))：$1"
+}
+
+cmd_apply() {
+  local sid="${1:-}"; STEP=1
+  [ -z "$sid" ] && die "用法: ./sim-manager apply <S1|S2|S3>"
+  [ "$sid" = "S1" ] && { c_info "S1（单载波+Legacy）为平台基线：从 S2/S3 返回 S1 请使用 restore 备份链（./sim-manager restore --batch … --profile …），无独立写链。"; exit 0; }
+  cmd_precheck | grep -q '✗' && die "预检查未通过（上方 ✗ 项）"
+  cmd_validate "$sid" >/dev/null || die "场景 $sid 前置校验未通过（详见 ./sim-manager validate $sid）"
+  c_ok "场景 $sid 前置校验通过"
+  lock_acquire "apply $sid"
+
+  # --- 载波同集合 3-12（两条返向载波；N1 规避口径）---
+  # fix 2026-11-26 D2：wave_ids 需传 id 数组（params.py 对字符串先 json.loads，"3-12" 简写会报「需 id 数组」）
+  WAVE_IDS_JSON='[3,4,5,6,7,8,9,10,11,12]'
+  step "返向载波波形集合 3-12（validate→write，自动整批备份）"
+  R=$(post "/api/params/carrier/validate" "{\"changes\":{\"ret.0.wave_ids\":$WAVE_IDS_JSON,\"ret.1.wave_ids\":$WAVE_IDS_JSON}}")
+  echo "$R" | jq -e '.ok == true' >/dev/null || die "载波校验失败: $R"
+  R=$(post "/api/params/carrier/write" "{\"changes\":{\"ret.0.wave_ids\":$WAVE_IDS_JSON,\"ret.1.wave_ids\":$WAVE_IDS_JSON},\"confirm\":true}")
+  echo "$R" | jq -e '.ok == true' >/dev/null || die "载波写入失败: $R"
+  BATCH=$(echo "$R" | jq -r '.batch // empty')
+  c_ok "载波写入完成（基线批次 $BATCH）"
+
+  # --- 拓扑开关（多载波会话 + 动态载波选择）---
+  step "开启多载波会话与动态载波选择（拓扑开关，8 文件同步）"
+  R=$(post "/api/params/nettopo/validate" '{"changes":{"nt.mode.return_multicarrier":"true","nt.mode.dynamic_carrier_selection":"true"}}')
+  echo "$R" | jq -e '.ok == true' >/dev/null || die "拓扑开关校验失败: $R"
+  R=$(post "/api/params/nettopo/write" '{"changes":{"nt.mode.return_multicarrier":"true","nt.mode.dynamic_carrier_selection":"true"},"confirm":true}')
+  echo "$R" | jq -e '.ok == true' >/dev/null || die "拓扑开关写入失败: $R"
+
+  # --- GW 策略（S2=joint_link_load；S3=保持 legacy 不写）---
+  if [ "$sid" = "S2" ]; then
+    step "网关切换为联合感知策略（自动备份 profile）"
+    R=$(post "/api/params/validate" '{"entity":"gw","changes":{"carrier_selection_strategy":"joint_link_load"}}')
+    echo "$R" | jq -e '.ok == true' >/dev/null || die "策略校验失败: $R"
+    R=$(post "/api/params/write" '{"entity":"gw","changes":{"carrier_selection_strategy":"joint_link_load"},"confirm":true}')
+    echo "$R" | jq -e '.ok == true' >/dev/null || die "策略写入失败: $R"
+    PROFILE_BAK=$(echo "$R" | jq -r '.backup // empty')
+    c_ok "策略已写入（备份 $PROFILE_BAK）"
+  else
+    step "S3：保持网关传统策略（不写联合感知）"
+  fi
+
+  # --- 按序重启（SAT→GW→ST-1→ST-2；ST-3 保持离线）---
+  step "按序重启实体（SAT → GW → ST-1 → ST-2；业务中断；ST-3 保持离线）"
+  R=$(post "/api/console/stop" '{"entity":"all","confirm":true}')
+  echo "$R" | jq -e '(.results // []) | all(.status != "error" and .status != "blocked")' >/dev/null || die "停止失败: $R"
+  for ent in sat gw st1 st2; do
+    R=$(post "/api/console/start" "{\"entity\":\"$ent\"}")
+    echo "$R" | jq -e '(.results // []) | all(.status != "error" and .status != "blocked")' >/dev/null || die "启动 $ent 失败: $R"
+    c_ok "  $ent 已启动"
+  done
+
+  # --- 探针确认 ---
+  step "运行态探针确认（60s 轮询）"
+  WANT_MC="multicarrier"; WANT_ST=$([ "$sid" = "S2" ] && echo "1" || echo "0")
+  ok=0
+  for i in $(seq 1 12); do
+    sleep 5
+    D=$(getj "/api/v2/dama/carrier-strategy?minutes=5")
+    V=$(echo "$D" | jq -r '.session_mode.value // empty'); F=$(echo "$D" | jq -r '.session_mode.freshness // empty')
+    S=$(echo "$D" | jq -r '.engine.strategy // empty')
+    if [ "$V" = "$WANT_MC" ] && [ "$F" = "fresh" ] && [ "$S" = "$WANT_ST" ]; then ok=1; break; fi
+    c_info "  等待探针（session=$V/$F strategy=$S）…"
+  done
+  [ "$ok" = 1 ] && c_ok "探针确认：$sid 运行态达成" || die "探针确认超时——配置已写入并重启，但运行态未确认（可 ./sim-manager restore 回基线或核对日志）"
+
+  # --- 保存还原引用 ---
+  printf '{"scenario":"%s","batch":"%s","profile_backup":"%s","ts":"%s"}\n' "$sid" "$BATCH" "${PROFILE_BAK:-}" "$(date '+%F %T')" > "$REF_FILE"
+  c_ok "还原引用已保存 $REF_FILE（restore 用）"
+  lock_release
+  c_ok "场景 $sid 部署完成"
+}
+
+cmd_restore() {
+  local batch="${1:-}" profile="${2:-}"
+  [ -z "$batch" ] && { [ -f "$REF_FILE" ] && { batch=$(jq -r '.batch' "$REF_FILE"); profile=$(jq -r '.profile_backup' "$REF_FILE"); c_info "使用最近部署引用: batch=$batch profile=$profile"; } || die "缺少还原引用（--batch 或先 apply 生成 $REF_FILE）"; }
+  c_info "一键还原基线（备份链整批逐字节恢复；需维护窗口）"
+  lock_acquire "restore"
+  [ -n "$profile" ] && [ "$profile" != "null" ] && {
+    R=$(post "/api/params/restore" "{\"entity\":\"gw\",\"file\":\"$profile\",\"confirm\":true}")
+    echo "$R" | jq -e '.ok == true' >/dev/null || { lock_release; die "profile 还原失败: $R"; }
+    c_ok "profile 已还原"
+  }
+  R=$(post "/api/params/carrier/restore" "{\"batch\":\"$batch\",\"confirm\":true}")
+  echo "$R" | jq -e '.ok == true' >/dev/null || { lock_release; die "载波/拓扑整批还原失败: $R"; }
+  c_ok "拓扑与载波已整批还原（批次 $batch）"
+  step_done="按序重启与探针确认请执行 ./sim-manager warmup（或页面「一键还原」完整链）"
+  c_info "$step_done"
+  lock_release
+}
+
+cmd_warmup() {
+  c_info "发起预热编排（幂等：已运行实体自动跳过）"
+  lock_acquire "warmup"
+  R=$(post "/api/warmup/start" '{"confirm":true}')
+  echo "$R" | jq -e '.ok == true' >/dev/null || { lock_release; die "预热发起失败: $R"; }
+  for i in $(seq 1 45); do
+    sleep 5
+    S=$(getj /api/warmup/status)
+    ST=$(echo "$S" | jq -r '.status // empty'); SP=$(echo "$S" | jq -r '.step // empty')
+    [ "$ST" = "ready" ] && { c_ok "预热完成（实体在线 · 探针新鲜）"; lock_release; return 0; }
+    c_info "  $ST $SP"
+  done
+  die "预热超时（3.5 分钟）——查看 $DATA_DIR/warmup.log"
+}
+
+cmd_stop() {
+  c_info "停止全部实体（经代理白名单，仅对确证属实的进程发 TERM）"
+  lock_acquire "stop"
+  R=$(post "/api/console/stop" '{"entity":"all","confirm":true}')
+  echo "$R" | jq -e '(.results // []) | all(.status != "error" and .status != "blocked")' >/dev/null || { lock_release; die "停止失败: $R"; }
+  c_ok "实体停止完成"; lock_release
+}
+
+cmd_open() {
+  for c in xdg-open firefox google-chrome chromium-browser chromium; do
+    command -v "$c" >/dev/null 2>&1 && { "$c" "$BASE/v2" >/dev/null 2>&1 & return 0; }
+  done
+  c_err "未找到浏览器，请手动访问 $BASE/v2"
+}
+
+case "${1:-}" in
+  precheck)  cmd_precheck ;;
+  status)    cmd_status ;;
+  scenarios) getj /api/v2/scenarios | jq '{current, scenarios: [.scenarios[] | {id,name,status,summary}]}' ;;
+  validate)  shift; cmd_validate "$@" ;;
+  apply)     shift; cmd_apply "$@" ;;
+  restore)   shift; B=""; P=""
+             while [ $# -gt 0 ]; do case "$1" in --batch) B="$2"; shift 2;; --profile) P="$2"; shift 2;; *) shift;; esac; done
+             cmd_restore "$B" "$P" ;;
+  warmup)    cmd_warmup ;;
+  stop)      cmd_stop ;;
+  open)      cmd_open ;;
+  lock)      getj /api/sim/lock/status | jq .
+             if [ "${2:-}" = "release" ]; then
+               T=$(getj /api/sim/lock/status | jq -r '.holder.token // empty')
+               [ -n "$T" ] && post "/api/sim/lock" "{\"action\":\"release\",\"token\":\"$T\"}" | jq . || c_err "当前无锁"
+             fi ;;
+  *) sed -n '2,30p' "$0" | grep -E "^#   " | sed 's/^#   //'; exit 0 ;;
+esac

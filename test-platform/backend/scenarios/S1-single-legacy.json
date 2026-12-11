@@ -1,0 +1,13 @@
+{
+  "id": "S1",
+  "name": "单载波 + Legacy",
+  "status": "verified",
+  "verified_ref": "docs/V2.2.9_阶段4实机验证交付报告.md（还原链实机通过；2026-11-22 探针 session_mode=single/strategy=0）",
+  "summary": "单载波会话 + 网关传统链路质量自适应策略。平台原始基线场景。",
+  "carrier_baseline": "返向载波 wave_form 回基线 3-4 / 5-12（还原链整批逐字节回基线）",
+  "topology": { "return_multicarrier_mode": false, "dynamic_carrier_selection": null },
+  "gw_strategy": "legacy",
+  "probe_criteria": "session_mode=single(fresh) · engine.strategy=0 · CSV 表头无 rx_from_sat_phy 列",
+  "constraints": [],
+  "forbidden": []
+}

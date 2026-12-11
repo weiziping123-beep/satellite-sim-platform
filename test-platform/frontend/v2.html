@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenSAND 卫星网管控制台 V2.1</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/v2.css">
+<script src="/echarts.min.js"></script>
+</head>
+<body>
+<div id="v2-root">
+
+  <header id="v2-topbar">
+    <div class="v2-brand">
+      <div class="v2-logo">S</div>
+      <div class="v2-brand-text">
+        <div class="v2-title">OpenSAND 卫星网管</div>
+        <div class="v2-subtitle">DVB-RCS2 · 实时探针数据 · V2.1</div>
+      </div>
+    </div>
+    <div class="v2-top-status" id="v2-top-status" title="四实体运行状态（进程 / 命名空间 / 探针 CSV 新鲜度）">
+      <span class="v2-top-chip" data-ent="sat"><i class="chip-dot"></i>SAT-0</span>
+      <span class="v2-top-chip" data-ent="gw"><i class="chip-dot"></i>GW-6</span>
+      <span class="v2-top-chip" data-ent="st1"><i class="chip-dot"></i>ST-1</span>
+      <span class="v2-top-chip" data-ent="st2"><i class="chip-dot"></i>ST-2</span>
+    </div>
+    <div class="v2-top-right">
+      <div class="v2-ready" id="v2-ready" title="系统就绪状态（进程 / 命名空间 / 探针新鲜度）">
+        <span class="dot"></span><span id="v2-ready-text">检查中</span>
+      </div>
+      <div class="v2-clock" id="v2-clock">--:--:--</div>
+      <a class="v2-v1-link" href="/" title="返回 V1 界面">V1</a>
+    </div>
+  </header>
+
+  <div id="v2-workspace">
+    <aside id="v2-side">
+      <nav id="v2-nav">
+        <a href="#/overview" data-route="overview" title="运行总览">
+          <svg viewBox="0 0 24 24" fill="currentColor"><path d="M4 13h6V4H4v9zm0 7h6v-5H4v5zm10 0h6V11h-6v9zm0-16v5h6V4h-6z"/></svg>
+          <span>运行总览</span>
+        </a>
+        <a href="#/monitor" data-route="monitor" title="运行监控">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg>
+          <span>运行监控</span>
+        </a>
+        <a href="#/terminals" data-route="terminals" title="终端管理">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M9 20h6M12 16v4"/></svg>
+          <span>终端管理</span>
+        </a>
+        <a href="#/channels" data-route="channels" title="信道管理">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 18V9M9 18V5M14 18v-7M19 18V7"/><path d="M3 20h18"/></svg>
+          <span>信道管理</span>
+        </a>
+        <a href="#/dama" data-route="dama" title="DAMA / MF-TDMA">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 16c2.5 0 2.5-8 5-8s2.5 8 5 8 2.5-8 5-8"/><path d="M3 20h18"/></svg>
+          <span>DAMA · MF-TDMA</span>
+        </a>
+        <a href="#/testing" data-route="testing" title="测试管理">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 4h14v16H5z"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>
+          <span>测试管理</span>
+        </a>
+        <a href="#/video" data-route="video" title="视频链路传输对比">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2.5" y="6" width="13" height="12" rx="1.5"/><path d="M15.5 10.5 21 7v10l-5.5-3.5"/><circle cx="6" cy="10" r="1.6" fill="currentColor"/></svg>
+          <span>视频对比</span>
+        </a>
+        <a href="#/diag" data-route="diag" title="运行诊断">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14.7 6.3a4.5 4.5 0 0 0-6 6L3 18l3 3 5.7-5.7a4.5 4.5 0 0 0 6-6L14 13l-3-3 3.7-3.7z"/></svg>
+          <span>运行诊断</span>
+        </a>
+      </nav>
+      <div class="v2-side-foot">
+        <div class="v2-side-foot-main">OpenSAND 网管 V2.1</div>
+        <div class="v2-side-foot-sub">白名单代理 · 只读探针<br>缺失显示“未采集”，不以 0 冒充</div>
+      </div>
+    </aside>
+
+    <section id="v2-main-wrap">
+      <div class="v2-subbar">
+        <div class="v2-crumb">
+          <span class="v2-crumb-root">卫星网管</span>
+          <span class="v2-crumb-sep">/</span>
+          <span id="v2-crumb-current">运行总览</span>
+        </div>
+        <div class="v2-tools">
+          <span class="v2-live-badge" id="v2-live-badge"><i></i>实时 CSV</span>
+          <label class="v2-range-label">窗口
+            <select id="v2-range">
+              <option value="5">5 分钟</option>
+              <option value="15" selected>15 分钟</option>
+              <option value="30">30 分钟</option>
+              <option value="60">60 分钟</option>
+            </select>
+          </label>
+          <button class="v2-btn v2-btn-ghost" id="v2-refresh" title="立即刷新当前页面">刷新</button>
+          <span class="v2-updated" id="v2-updated">尚未加载</span>
+        </div>
+      </div>
+      <main id="v2-main" class="v2-main">
+        <div class="v2-loading"><span></span>正在加载实时探针数据…</div>
+      </main>
+    </section>
+  </div>
+
+</div>
+
+<div class="v2-modal-mask" id="v2-modal-mask">
+  <div class="v2-modal" role="dialog" aria-modal="true">
+    <div class="v2-modal-head">
+      <div id="v2-modal-title">详情</div>
+      <button class="v2-modal-close" id="v2-modal-close" aria-label="关闭">×</button>
+    </div>
+    <div class="v2-modal-body" id="v2-modal-body"></div>
+    <div class="v2-modal-foot" id="v2-modal-foot"></div>
+  </div>
+</div>
+
+<div class="v2-toast" id="v2-toast"></div>
+
+<script src="/v2-port.js"></script>
+<script src="/v2-video.js"></script>
+<script src="/v2.js"></script>
+</body>
+</html>
