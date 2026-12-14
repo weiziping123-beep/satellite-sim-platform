@@ -19,26 +19,40 @@
 
 ### 1. 编译安装上游仿真器
 
-需要 Linux + autotools 构建链（gcc / make / autoconf / automake / libtool）：
+各组件构建方式不同（autotools / Python / CMake），按类型处理：
 
 ```bash
-# 构建（详见 opensand-packaging/README.md，Compilation Manual）
+# autotools 组件（仿真器核心、配置工具、实时内核模块）
 cd opensand-core && ./autogen.sh && ./configure && make && sudo make install
-# 其余组件（opensand-conf / opensand-network / opensand-rt 等）同理
+cd opensand-conf && ./autogen.sh && ./configure && make && sudo make install
+cd opensand-rt   && ./autogen.sh && ./configure && make && sudo make install   # 需内核头
+
+# Python 组件（网络管理 CLI；系统 Python 3.10+）
+cd opensand-network && pip install .
+
+# CMake 组件（RLE 低速率封装库）
+cd librle && mkdir -p build && cd build && cmake .. && make && sudo make install
 ```
+
+编译细节见 `opensand-packaging/README.md`（Compilation Manual）；物理层信道插件已内置于 opensand-core。
 
 ### 2. 安装特权代理（root）
 
-控制台经此受限代理执行实体启停、netns 建删等特权操作（动作白名单、无 eval、只按 PID 回收）：
+控制台经此受限代理执行实体启停、netns 建删等特权操作（动作白名单、无 eval、只按 PID 回收）。
+**代理安装必须注入项目根路径**（安装到 /usr/local/sbin 后无法按相对路径推断 ethernet2/），
+推荐走平台安装脚本（幂等：自动备份 + 注入 ROOT + 写 sudoers 单条授权）：
 
 ```bash
-sudo install -o root -g root -m 0755 test-platform/collector/agent.sh /usr/local/sbin/opensand-platform-agent
+sudo test-platform/deploy/install.sh --root <项目根绝对路径> --user <运行用户> [--no-service]
 ```
 
-管理员需在 sudoers 为当前用户添加**单条精确授权**（安全设计，脚本不自助提权）：
+或手工两步（ROOT 注入这步不可省，否则 agent 报 ROOT_DIR invalid）：
 
-```
-<user> ALL=(root) NOPASSWD: /usr/local/sbin/opensand-platform-agent
+```bash
+sed "s|^_P2_ROOT_DIR__=.*|_P2_ROOT_DIR__=\"<项目根绝对路径>\"|" \
+    test-platform/collector/agent.sh > /tmp/agent.$$
+sudo install -o root -g root -m 0755 /tmp/agent.$$ /usr/local/sbin/opensand-platform-agent
+echo "<user> ALL=(root) NOPASSWD: /usr/local/sbin/opensand-platform-agent" | sudo tee /etc/sudoers.d/opensand-agent
 ```
 
 ### 3. 配置并启动实体
@@ -68,7 +82,7 @@ opensand-conf/    上游配置工具
 opensand-network/ 上游网络管理 CLI
 opensand-rt/      上游实时内核模块源码
 opensand-deploy/  上游 Web 部署
-opensand-plugins/ 上游插件（物理层信道模型等）
+opensand-plugins/ 上游 encapsulation 插件（物理层信道插件内置于 core）
 librle/           上游 RLE 低速率封装
 ```
 
